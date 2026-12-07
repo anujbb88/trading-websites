@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Options Paper Trader (virtual)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lightweight-charts/4.1.3/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{--bg:#0e1116;--p:#161b22;--b:#252c36;--t:#d7dde5;--m:#7d8896;--g:#26a669;--r:#e5534b;--a:#e0a03a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:13px/1.4 system-ui,sans-serif}
+.bar{background:#3a2a0b;color:#f3d28a;padding:6px 12px;font-size:12px}.bar b{color:#ffd37a}
+.top{display:flex;flex-wrap:wrap;gap:18px;padding:8px 12px;background:var(--p);border-bottom:1px solid var(--b)}
+.top div span{display:block;color:var(--m);font-size:11px}
+main{display:grid;grid-template-columns:minmax(300px,420px) 1fr minmax(260px,300px);gap:8px;padding:8px}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+section{background:var(--p);border:1px solid var(--b);border-radius:4px;padding:8px;min-width:0;overflow:auto}
+h3{margin:0 0 6px;font-size:13px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:3px 5px;text-align:right;border-bottom:1px solid var(--b);white-space:nowrap}th{color:var(--m);font-weight:500}
+td:first-child,th:first-child{text-align:left}.g{color:var(--g)}.r{color:var(--r)}.atm td{background:#1f2630}
+.itm{background:#1a2a22}.strike{text-align:center!important;font-weight:600}
+td.px{cursor:pointer}td.px:hover{outline:1px solid var(--a)}
+select,input,button{background:#0e1116;color:var(--t);border:1px solid var(--b);border-radius:3px;padding:4px 6px;font:inherit}
+button{cursor:pointer}button.buy{background:#1c6b47;border-color:#1c6b47}button.sell{background:#a33a35;border-color:#a33a35}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--a)}
+label{display:block;color:var(--m);margin-top:6px;font-size:11px}label input,label select{width:100%}
+#chart{height:380px}.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center}
+.tabs button.on{border-color:var(--a)}#err{color:var(--r);min-height:18px}
+</style></head><body>
+<div class="bar"><b>VIRTUAL MONEY.</b> Paper trading only; no real orders are ever placed. Simulated results do not guarantee real-market performance. <b id="mode"></b></div>
+<div class="top" id="top"></div>
+<main>
+<section><h3>Option chain <span id="spot" class="m"></span></h3>
+ <div class="row"><select id="sym"></select><select id="exp"></select></div>
+ <table><thead><tr><th>CE bid / ask</th><th>CE LTP</th><th class="strike">Strike</th><th>PE LTP</th><th>PE bid / ask</th></tr></thead><tbody id="chain"></tbody></table>
+ <p style="color:var(--m);font-size:11px">Volume and OI show only where the data source provides them; the simulator does not.</p></section>
+<section><h3 id="ctitle">Select a contract from the chain</h3>
+ <div class="row tabs" id="tfs"></div><div id="chart"></div>
+ <div class="row" style="margin-top:8px" id="tabs"></div><div id="book"></div></section>
+<section><h3>Order ticket (virtual)</h3>
+ <div id="sel" style="color:var(--a)">No contract selected</div>
+ <label>Order type<select id="ot"><option>MARKET</option><option>LIMIT</option><option>SL</option><option>SL-M</option></select></label>
+ <label>Lots <span id="lotinfo"></span><input id="lots" type="number" min="1" value="1"></label>
+ <label>Limit price<input id="price" type="number" step="0.05"></label>
+ <label>Trigger price (SL / SL-M)<input id="trig" type="number" step="0.05"></label>
+ <label>Stop loss<input id="sl" type="number" step="0.05"></label>
+ <label>Target<input id="tg" type="number" step="0.05"></label>
+ <label>Trailing SL distance<input id="tr" type="number" step="0.05" value="0"></label>
+ <label><input id="tp" type="checkbox" style="width:auto"> Distance is a percentage</label>
+ <label><input id="ton" type="checkbox" style="width:auto"> Enable trailing stop loss</label>
+ <div class="row" style="margin-top:10px"><button class="buy" onclick="place('BUY')">Buy</button><button class="sell" onclick="place('SELL')">Sell</button></div>
+ <div id="err"></div>
+ <button onclick="if(confirm('Reset virtual account to ₹50,000? History is cleared.'))api('/api/reset','POST')">Reset account</button></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),f=(n,d=2)=>n==null?'-':Number(n).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const cl=n=>n>0?'g':n<0?'r':'';let M,S,contract=null,tf='5m',tab='positions',lines=[];
+async function api(u,m='GET',b){const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ const j=await r.json();if(!r.ok){$('err').textContent=j.detail||'Error';throw 0}$('err').textContent='';return j}
+const chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#161b22'},textColor:'#d7dde5'},grid:{vertLines:{color:'#1f2630'},horzLines:{color:'#1f2630'}},timeScale:{timeVisible:true},autoSize:true,crosshair:{mode:0}});
+const cs=chart.addCandlestickSeries({upColor:'#26a669',downColor:'#e5534b',wickUpColor:'#26a669',wickDownColor:'#e5534b',borderVisible:false});
+async function init(){M=await api('/api/meta');$('mode').textContent=' Data mode: '+M.mode+' - '+M.label;
+ $('sym').innerHTML=M.symbols.map(s=>`<option>${s}</option>`).join('');$('exp').innerHTML=M.expiries.map(s=>`<option>${s}</option>`).join('');
+ $('tfs').innerHTML=M.timeframes.map(t=>`<button data-t="${t}" class="${t==tf?'on':''}">${t}</button>`).join('');
+ $('tfs').onclick=e=>{if(e.target.dataset.t){tf=e.target.dataset.t;[...$('tfs').children].forEach(b=>b.classList.toggle('on',b.dataset.t==tf));loadChart()}};
+ $('sym').onchange=$('exp').onchange=loadChain;$('tabs').innerHTML=['positions','orders','trades'].map(t=>`<button onclick="tab='${t}';render()">${t}</button>`).join('');
+ loadChain();setInterval(loadChain,2000);setInterval(()=>contract&&loadChart(true),3000);ws()}
+async function loadChain(){const s=$('sym').value,e=$('exp').value;if(!s)return;const c=await api(`/api/chain?symbol=${s}&expiry=${e}`);$('spot').textContent=' spot '+f(c.spot);
+ $('chain').innerHTML=c.rows.map(r=>{const itmC=r.strike<c.spot,id=(t)=>`${s}|${e}|${r.strike}|${t}`;
+ return `<tr class="${r.atm?'atm':''}"><td class="${itmC?'itm':''}">${f(r.CE.bid)} / ${f(r.CE.ask)}</td><td class="px ${itmC?'itm':''}" onclick="pick('${id('CE')}')">${f(r.CE.ltp)}</td>
+ <td class="strike">${r.strike}${r.atm?' ATM':''}</td><td class="px ${!itmC?'itm':''}" onclick="pick('${id('PE')}')">${f(r.PE.ltp)}</td><td class="${!itmC?'itm':''}">${f(r.PE.bid)} / ${f(r.PE.ask)}</td></tr>`}).join('')}
+function pick(c){contract=c;const[s,e,k,t]=c.split('|');$('ctitle').textContent=`${s} ${k} ${t} - ${e}`;$('sel').textContent=c;$('lotinfo').textContent=`(1 lot = ${M.lots[s]} qty)`;loadChart()}
+async function loadChart(keep){const d=await api(`/api/candles?contract=${encodeURIComponent(contract)}&tf=${tf}`);cs.setData(d);if(!keep)chart.timeScale().fitContent();drawLines()}
+function drawLines(){lines.forEach(l=>cs.removePriceLine(l));lines=[];(ST?.positions||[]).filter(p=>p.symbol==contract).forEach(p=>{
+ [[p.entry,'#7d8896','Entry'],[p.sl,'#e5534b',p.trail_on?'Trailing SL':'SL'],[p.target,'#26a669','Target']].forEach(([v,c,t])=>v&&lines.push(cs.createPriceLine({price:v,color:c,lineWidth:1,lineStyle:2,title:t})))})}
+async function place(side){if(!contract)return $('err').textContent='Select a contract first';const n=id=>$(id).value?+$(id).value:null;
+ await api('/api/order','POST',{contract,side,lots:+$('lots').value,type:$('ot').value,price:n('price'),trigger:n('trig'),sl:n('sl'),target:n('tg'),trail:+$('tr').value||0,trail_pct:$('tp').checked,trail_on:$('ton').checked})}
+let ST;function ws(){const w=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws');w.onmessage=e=>{ST=JSON.parse(e.data);render();drawLines()};w.onclose=()=>setTimeout(ws,2000)}
+const pnl=n=>`<span class="${cl(n)}">${f(n)}</span>`;
+function render(){const s=ST;if(!s)return;const st=s.stats;
+ $('top').innerHTML=[['Virtual balance','₹'+f(s.balance)],['Available','₹'+f(s.available)],['Used margin','₹'+f(s.used_margin)],['Today P&L',pnl(s.today_pnl)],['Total P&L',pnl(s.total_pnl)],['Realized',pnl(s.realized)],['Unrealized',pnl(s.unrealized)],['Win rate',st.win_rate+'%'],['Trades',st.total_trades],['Avg win / loss',f(st.avg_profit)+' / '+f(st.avg_loss)]].map(([a,b])=>`<div><span>${a}</span>${b}</div>`).join('');
+ let h='';if(tab=='positions')h=`<table><tr><th>Contract</th><th>Side</th><th>Qty</th><th>Entry</th><th>LTP</th><th>SL</th><th>Target</th><th>P&L</th><th></th></tr>`+s.positions.map(p=>`<tr><td onclick="pick('${p.symbol}')" style="cursor:pointer">${p.symbol.replace(/\|/g,' ')}</td><td>${p.side}</td><td>${p.qty}</td><td>${f(p.entry)}</td><td>${f(p.ltp)}</td><td>${f(p.sl)}${p.trail_on?' (trail)':''}</td><td>${f(p.target)}</td><td>${pnl(p.pnl)}</td>
+ <td><button onclick="mod(${p.id})">Edit SL/target</button> <button onclick="api('/api/position/${p.id}/exit','POST')">Exit</button></td></tr>`).join('')+'</table>';
+ if(tab=='orders')h=`<table><tr><th>Id</th><th>Contract</th><th>Side</th><th>Type</th><th>Qty</th><th>Price/Trigger</th><th>Status</th><th></th></tr>`+s.orders.map(o=>`<tr><td>${o.id}</td><td>${o.symbol}</td><td>${o.side}</td><td>${o.type}</td><td>${o.qty}</td><td>${o.price||o.trigger}</td><td>${o.status}</td><td><button onclick="api('/api/order/${o.id}','DELETE')">Cancel</button></td></tr>`).join('')+'</table>';
+ if(tab=='trades')h=`<table><tr><th>Contract</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Gross</th><th>Charges</th><th>Net</th><th>Exit reason</th><th>SL moves</th></tr>`+s.trades.map(t=>`<tr><td>${t.symbol}</td><td>${t.side}</td><td>${t.qty}</td><td>${f(t.entry)}</td><td>${f(t.exit)}</td><td>${pnl(t.gross)}</td><td>${f(t.charges)}</td><td>${pnl(t.net)}</td><td>${t.reason}</td><td>${t.log.filter(l=>l.event=='TRAIL').map(l=>f(l.sl)).join(' → ')||'-'}</td></tr>`).join('')+'</table>';
+ $('book').innerHTML=h}
+async function mod(id){const sl=prompt('New stop loss (blank = unchanged, 0 = remove)'),tg=prompt('New target (blank = unchanged, 0 = remove)');
+ const b={};if(sl!==null&&sl!==''){+sl?b.sl=+sl:b.clear_sl=true}if(tg!==null&&tg!==''){+tg?b.target=+tg:b.clear_target=true}await api(`/api/position/${id}/modify`,'POST',b)}
+init();
+</script></body></html>
